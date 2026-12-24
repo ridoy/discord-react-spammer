@@ -1,0 +1,14 @@
+{
+  "name": "discord-react-spammer",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "tsc --watch",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.3.10",
+    "typescript": "^7.1.2"
+  }
+}

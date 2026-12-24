@@ -1,7 +1,7 @@
 {
   "name": "DISCORD REACT SPAMMER",
   "version": "2.0",
-  "manifest_version": 2,
+  "manifest_version": 3,
   "description": "DISCORD REACT SPAMMER",
   "homepage_url": "https://github.com/ridoy/discord-react-spammer",
   "icons": {
@@ -11,16 +11,15 @@
   },
   "permissions": [
       "webRequest",
-      "*://*.discord.com/*",
       "tabs",
       "storage"
   ],
+  "host_permissions": ["*://*.discord.com/*"],
   "background": {
-    "scripts": ["src/bg/background.js"],
-    "persistent": true
+    "service_worker": "dist/bg/background.js"
   },
   "default_locale": "en",
-  "browser_action": {
+  "action": {
     "default_icon": "icons/icon19.png",
     "default_title": "page action demo",
     "default_popup": "src/popup/popup.html"
