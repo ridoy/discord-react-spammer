@@ -95,11 +95,6 @@ const EMOJIS = [
 ];
 const DISCORD_URL_REGEX = /^https:\/\/discord\.com\/channels\/(@me|[0-9]+)\/[0-9]+$/;
 
-interface SpamState {
-    isPosting?: boolean;
-    activeEmoji?: string;
-}
-
 class EmojiSpammer {
     private activeEmoji: string;
     private isPosting: boolean;
@@ -109,44 +104,37 @@ class EmojiSpammer {
         this.activeEmoji = EMOJIS[0];
         this.isPosting = false;
         this.startButton = null;
-        this.setupMessageListener();
     }
 
     init(): void {
         window.addEventListener('load', () => this.onWindowLoad());
     }
 
-    private onWindowLoad(): void {
-        chrome.tabs.query({active: true, currentWindow: true}, ([tab]) => {
-            this.startButton = document.getElementById("start-button") as HTMLButtonElement;
-            
-            if (this.isDiscordChannel(tab.url!)) {
-                this.buildEmojiMenu();
-                this.attachEventListeners(tab.url!);
-                this.loadSpamState(tab.url!);
-            } else {
-                this.startButton.disabled = true;
-            }
-        });
+    private async onWindowLoad(): Promise<void> {
+        this.startButton = document.getElementById("start-button") as HTMLButtonElement;
+        this.startButton.disabled = true;
+
+        const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        const url = tab?.url;
+        if (!url || !this.isDiscordChannel(url)) return;
+
+        const { activeEmoji } = await chrome.storage.local.get<{ activeEmoji?: string }>('activeEmoji');
+        this.activeEmoji = activeEmoji || EMOJIS[0];
+        this.buildEmojiMenu();
+        this.setupMessageListener();
+        this.startButton.addEventListener('click', () => this.toggleSpamming(url));
+        await this.send({ msg: "getState" });
     }
 
-    private loadSpamState(url: string): void {
-        chrome.storage.local.get<SpamState>(['isPosting', 'activeEmoji'], (result) => {
-            this.isPosting = result.isPosting || false;
-            this.activeEmoji = result.activeEmoji || EMOJIS[0];
-            this.updateButtonState();
-            if (this.isPosting) {
-                // Re-start spamming if it was active
-                chrome.runtime.sendMessage({
-                    msg: "startSpam",
-                    data: { url, emoji: this.activeEmoji }
-                });
-            }
-        });
+    // The background script owns the run, so the button always shows its answer.
+    private async send(message: PopupMessage): Promise<void> {
+        const state = await chrome.runtime.sendMessage<PopupMessage, RunState>(message);
+        this.setPosting(state.isPosting);
     }
 
-    private updateButtonState(): void {
-        this.startButton!.innerText = this.isPosting ? "Stop spam" : "Start spam";
+    private setPosting(isPosting: boolean): void {
+        this.isPosting = isPosting;
+        this.startButton!.innerText = isPosting ? "Stop spam" : "Start spam";
         this.startButton!.disabled = false;
     }
 
@@ -154,27 +142,19 @@ class EmojiSpammer {
         return DISCORD_URL_REGEX.test(url);
     }
 
-    private attachEventListeners(url: string): void {
-        this.startButton!.addEventListener('click', () => this.toggleSpamming(url));
-    }
-
-    private toggleSpamming(url: string): void {
-        this.isPosting = !this.isPosting;
-        this.updateButtonState();
-
-        chrome.storage.local.set({ isPosting: this.isPosting, activeEmoji: this.activeEmoji });
-
-        chrome.runtime.sendMessage({
-            msg: this.isPosting ? "startSpam" : "stopSpam",
-            data: this.isPosting ? { url, emoji: this.activeEmoji } : undefined
-        });
+    private toggleSpamming(url: string): Promise<void> {
+        return this.send(
+            this.isPosting
+                ? { msg: "stopSpam" }
+                : { msg: "startSpam", data: { url, emoji: this.activeEmoji } }
+        );
     }
 
     private buildEmojiMenu(): void {
         const emojiContainer = document.createElement('div');
         emojiContainer.className = 'emoji-container';
 
-        EMOJIS.forEach((emoji, index) => {
+        EMOJIS.forEach((emoji) => {
             const el = document.createElement('div');
             el.textContent = emoji;
             el.className = `emoji ${emoji === this.activeEmoji ? 'active' : ''}`;
@@ -193,17 +173,9 @@ class EmojiSpammer {
     }
 
     private setupMessageListener(): void {
-        chrome.runtime.onMessage.addListener((request: BackgroundMessage, sender, sendResponse) => {
-            if (request.msg === "spamComplete") {
-                this.handleSpamComplete();
-            }
+        chrome.runtime.onMessage.addListener((request: BackgroundMessage) => {
+            if (request.msg === "spamComplete") this.setPosting(false);
         });
-    }
-
-    private handleSpamComplete(): void {
-        this.isPosting = false;
-        this.updateButtonState();
-        chrome.storage.local.set({ isPosting: false });
     }
 }
 

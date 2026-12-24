@@ -1,94 +1,79 @@
 "use strict";
-let authToken = null;
-let isPosting = false;
+// The run in progress, if any. A new object per run, so a stopped loop can't
+// mistake a later run for its own.
+let currentRun = null;
 /*
- * Scan requests until we find one with an auth token.
+ * Remember the auth token from Discord's own requests. Chrome shuts this service
+ * worker down when idle, so the token lives in session storage (memory only,
+ * cleared when the browser closes).
  */
-chrome.webRequest.onSendHeaders.addListener(function (request) {
-    if (authToken)
-        return;
-    let auth = request.requestHeaders.filter((h) => h.name === "Authorization");
-    if (auth.length > 0) {
-        authToken = auth[0].value;
-    }
-}, { urls: ["https://discord.com/*"] }, ['requestHeaders']);
-/*
- * Listen for a "begin spam" request from the popup.
- */
-chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
-    if (request.msg === "startSpam" && authToken) {
-        const channelId = request.data.url.split("/")[5];
-        isPosting = true;
-        startPosting(channelId, request.data.emoji);
-    }
-    else if (request.msg === "stopSpam") {
-        isPosting = false;
-    }
+chrome.webRequest.onSendHeaders.addListener((request) => {
+    const auth = request.requestHeaders?.find((h) => h.name.toLowerCase() === "authorization");
+    if (auth?.value)
+        chrome.storage.session.set({ authToken: auth.value });
+}, { urls: ["https://discord.com/*"] }, ["requestHeaders"]);
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    handleMessage(request).then(() => sendResponse({ isPosting: currentRun !== null }));
+    return true; // Keep the channel open for the async response
 });
-function startPosting(channelId, emoji) {
-    getMessages(channelId)
-        .then((response) => {
-        const reader = response.body.getReader();
-        return new ReadableStream({
-            start(controller) {
-                function push() {
-                    reader.read().then(({ done, value }) => {
-                        if (done) {
-                            controller.close();
-                            return;
-                        }
-                        controller.enqueue(value);
-                        push();
-                    });
-                }
-                push();
-            },
-        });
-    })
-        .then((stream) => new Response(stream, { headers: { "Content-Type": "application/json" } }).text())
-        .then((messages) => {
-        const messageIds = JSON.parse(messages).map(entry => entry.id).reverse(); // React to messages from newest to oldest
-        addReactions(channelId, messageIds, emoji);
-    });
-}
-function getMessages(channelId) {
-    return fetch(`https://discord.com/api/v9/channels/${channelId}/messages?limit=100`, {
-        "headers": {
-            "authorization": authToken,
-        },
-        "body": null,
-        "method": "GET",
-        "mode": "cors",
-        "credentials": "include"
-    });
-}
-function addReactions(channelId, ids, emoji) {
-    if (ids.length <= 0)
-        return;
-    const intervalId = setInterval(() => {
-        let nextId = ids.pop();
-        if (!nextId || !isPosting) {
-            chrome.runtime.sendMessage({ msg: "spamComplete" });
-            clearInterval(intervalId);
+async function handleMessage(request) {
+    if (request.msg === "stopSpam") {
+        currentRun = null;
+    }
+    else if (request.msg === "startSpam") {
+        const { authToken } = await chrome.storage.session.get("authToken");
+        if (!authToken || currentRun)
             return;
-        }
-        addReaction(channelId, nextId, emoji);
-    }, 1000);
+        const channelId = request.data.url.split("/")[5];
+        startPosting(channelId, request.data.emoji, authToken);
+    }
 }
-async function addReaction(channelId, id, emoji) {
+async function startPosting(channelId, emoji, authToken) {
+    const run = {};
+    currentRun = run;
     try {
-        const res = await fetch(`https://discord.com/api/v9/channels/${channelId}/messages/${id}/reactions/${emoji}/%40me?location=Message&type=0`, {
-            "headers": {
-                "authorization": authToken,
-            },
-            "body": null,
-            "method": "PUT",
-            "mode": "cors",
-            "credentials": "include"
-        });
-        return console.log(res);
+        // Discord returns messages newest first, which is the order we react in.
+        for (const id of await getMessageIds(channelId, authToken)) {
+            await new Promise((resolve) => setTimeout(resolve, 1000));
+            // Timers and fetches don't count as activity, but any extension API call
+            // resets the 30s idle timer that would otherwise kill the worker mid-run.
+            await chrome.runtime.getPlatformInfo();
+            if (currentRun !== run)
+                return;
+            addReaction(channelId, id, emoji, authToken);
+        }
     }
     catch (e) {
-        return console.log(e, id);
+        console.error("Spam run failed", e);
+    }
+    finally {
+        if (currentRun === run) {
+            currentRun = null;
+            // Rejects when the popup is closed, which is fine.
+            chrome.runtime.sendMessage({ msg: "spamComplete" }).catch(() => { });
+        }
+    }
+}
+async function getMessageIds(channelId, authToken) {
+    const res = await fetch(`https://discord.com/api/v9/channels/${channelId}/messages?limit=100`, {
+        headers: { authorization: authToken },
+        credentials: "include",
+    });
+    if (!res.ok)
+        throw new Error(`Fetching messages returned ${res.status}`);
+    const messages = await res.json();
+    return messages.map((message) => message.id);
+}
+async function addReaction(channelId, id, emoji, authToken) {
+    try {
+        const res = await fetch(`https://discord.com/api/v9/channels/${channelId}/messages/${id}/reactions/${emoji}/%40me?location=Message&type=0`, {
+            method: "PUT",
+            headers: { authorization: authToken },
+            credentials: "include",
+        });
+        console.log(res);
+    }
+    catch (e) {
+        console.log(e, id);
     }
 }

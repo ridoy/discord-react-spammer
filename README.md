@@ -19,7 +19,7 @@ To install this in Google Chrome:
 2. Go to `chrome://extensions` in Chrome
 3. Click "Developer Mode" (top right) so you can install custom extensions
 4. Click "Load Unpacked" and select the unzipped folder from step 1.
-5. Go to any Discord channel. Open the extension popup menu, select an emoji, and click "Begin spam".
+5. Go to any Discord channel and reload the page once, so the extension can pick up your session. Open the extension popup menu, select an emoji, and click "Begin spam".
 
 ## Development
 
