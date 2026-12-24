@@ -21,6 +21,17 @@ To install this in Google Chrome:
 4. Click "Load Unpacked" and select the unzipped folder from step 1.
 5. Go to any Discord channel. Open the extension popup menu, select an emoji, and click "Begin spam".
 
+## Development
+
+The source is TypeScript in `src/`, compiled to `dist/`, which is what the extension loads. `dist/` is committed so the setup above works without a build.
+
+```bash
+npm install
+npm run build      # compiles src/ -> dist/
+npm run dev        # rebuild on change
+npm run typecheck  # type-check only, no output
+```
+
 ## Demo Video
 
 [!Watch the demo video](https://user-images.githubusercontent.com/6741677/236358214-f58eefef-0fc6-4e79-b3a9-dc0c90384528.mov)

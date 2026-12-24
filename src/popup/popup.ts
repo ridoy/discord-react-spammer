@@ -95,7 +95,16 @@ const EMOJIS = [
 ];
 const DISCORD_URL_REGEX = /^https:\/\/discord\.com\/channels\/(@me|[0-9]+)\/[0-9]+$/;
 
+interface SpamState {
+    isPosting?: boolean;
+    activeEmoji?: string;
+}
+
 class EmojiSpammer {
+    private activeEmoji: string;
+    private isPosting: boolean;
+    private startButton: HTMLButtonElement | null; // Set once the popup has loaded
+
     constructor() {
         this.activeEmoji = EMOJIS[0];
         this.isPosting = false;
@@ -103,26 +112,26 @@ class EmojiSpammer {
         this.setupMessageListener();
     }
 
-    init() {
+    init(): void {
         window.addEventListener('load', () => this.onWindowLoad());
     }
 
-    onWindowLoad() {
+    private onWindowLoad(): void {
         chrome.tabs.query({active: true, currentWindow: true}, ([tab]) => {
-            this.startButton = document.getElementById("start-button");
+            this.startButton = document.getElementById("start-button") as HTMLButtonElement;
             
-            if (this.isDiscordChannel(tab.url)) {
+            if (this.isDiscordChannel(tab.url!)) {
                 this.buildEmojiMenu();
-                this.attachEventListeners(tab.url);
-                this.loadSpamState(tab.url);
+                this.attachEventListeners(tab.url!);
+                this.loadSpamState(tab.url!);
             } else {
                 this.startButton.disabled = true;
             }
         });
     }
 
-    loadSpamState(url) {
-        chrome.storage.local.get(['isPosting', 'activeEmoji'], (result) => {
+    private loadSpamState(url: string): void {
+        chrome.storage.local.get<SpamState>(['isPosting', 'activeEmoji'], (result) => {
             this.isPosting = result.isPosting || false;
             this.activeEmoji = result.activeEmoji || EMOJIS[0];
             this.updateButtonState();
@@ -136,20 +145,20 @@ class EmojiSpammer {
         });
     }
 
-    updateButtonState() {
-        this.startButton.innerText = this.isPosting ? "Stop spam" : "Start spam";
-        this.startButton.disabled = false;
+    private updateButtonState(): void {
+        this.startButton!.innerText = this.isPosting ? "Stop spam" : "Start spam";
+        this.startButton!.disabled = false;
     }
 
-    isDiscordChannel(url) {
+    private isDiscordChannel(url: string): boolean {
         return DISCORD_URL_REGEX.test(url);
     }
 
-    attachEventListeners(url) {
-        this.startButton.addEventListener('click', () => this.toggleSpamming(url));
+    private attachEventListeners(url: string): void {
+        this.startButton!.addEventListener('click', () => this.toggleSpamming(url));
     }
 
-    toggleSpamming(url) {
+    private toggleSpamming(url: string): void {
         this.isPosting = !this.isPosting;
         this.updateButtonState();
 
@@ -161,7 +170,7 @@ class EmojiSpammer {
         });
     }
 
-    buildEmojiMenu() {
+    private buildEmojiMenu(): void {
         const emojiContainer = document.createElement('div');
         emojiContainer.className = 'emoji-container';
 
@@ -176,22 +185,22 @@ class EmojiSpammer {
         document.body.appendChild(emojiContainer);
     }
 
-    setActiveEmoji(element, emoji) {
+    private setActiveEmoji(element: HTMLElement, emoji: string): void {
         document.querySelector('.emoji.active')?.classList.remove('active');
         element.classList.add('active');
         this.activeEmoji = emoji;
         chrome.storage.local.set({ activeEmoji: emoji });
     }
 
-    setupMessageListener() {
-        chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    private setupMessageListener(): void {
+        chrome.runtime.onMessage.addListener((request: BackgroundMessage, sender, sendResponse) => {
             if (request.msg === "spamComplete") {
                 this.handleSpamComplete();
             }
         });
     }
 
-    handleSpamComplete() {
+    private handleSpamComplete(): void {
         this.isPosting = false;
         this.updateButtonState();
         chrome.storage.local.set({ isPosting: false });
